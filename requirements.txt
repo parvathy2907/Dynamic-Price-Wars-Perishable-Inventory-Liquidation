@@ -1,6 +1,4 @@
 pydantic
 pytest
 streamlit>=1.52
-openai
 python-dotenv
-google-genai
