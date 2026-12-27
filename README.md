@@ -4,6 +4,8 @@ A Python multi-agent simulation of price negotiation for perishable inventory. A
 
 The project supports optional local AI-assisted negotiation through Ollama. AI responses are parsed into structured decisions and validated; when a usable response is not available, the provider can use a deterministic fallback supplied by the agent. Business-rule checks and market validation remain important parts of the transaction flow.
 
+![The dashboard: two shops bid for milk that is about to spoil](docs/dashboard.png)
+
 ## Features
 
 - Three negotiating agents: distributor, premium retailer, and budget retailer.
@@ -25,7 +27,7 @@ The project supports optional local AI-assisted negotiation through Ollama. AI r
 - JavaScript with a bundled copy of three.js (MIT) for the 3D game
 - pytest for automated tests
 
-The dependencies listed in `requirements.txt` are `pydantic`, `pytest`, `streamlit`, `openai`, `python-dotenv`, and `google-genai`. The active `ai_strategy/provider.py` in this project uses Ollama through Python's standard-library HTTP request utilities; the OpenAI and Google packages may be legacy or unused by this active provider.
+The dependencies in `requirements.txt` are `pydantic`, `pytest`, `streamlit` and `python-dotenv`. Ollama is called with Python's standard library.
 
 ## Project structure
 
@@ -40,9 +42,7 @@ Dynamic-Price-Wars-Perishable-Inventory-Liquidation/
 ├── ai_strategy/
 │   ├── __init__.py
 │   ├── provider.py
-│   ├── prompts.py
-│   ├── provider_before_optimization.py
-│   └── provider_gemini_backup.py
+│   └── prompts.py
 ├── environment/
 │   ├── __init__.py
 │   ├── market.py
@@ -65,7 +65,9 @@ Dynamic-Price-Wars-Perishable-Inventory-Liquidation/
 │   ├── __init__.py
 │   ├── test_agents.py
 │   ├── test_end_to_end.py
-│   ├── test_gemini_provider.py
+│   ├── test_bidding.py
+│   ├── test_dashboard.py
+│   ├── test_provider.py
 │   ├── test_inventory.py
 │   ├── test_market.py
 │   ├── test_negotiation.py
@@ -80,6 +82,7 @@ Dynamic-Price-Wars-Perishable-Inventory-Liquidation/
 │   ├── vendor/
 │   └── story.css
 ├── static/
+├── docs/
 ├── experiments/
 │   ├── __init__.py
 │   └── compare.py
@@ -187,6 +190,18 @@ Every strategy plays the same randomly generated markets. The script prints aver
 
 With rules only (500 markets, seed 1), competition raised the seller's earnings by 2.7% and cut the shops' profit by 8.3%. Waste stayed at 26.0%.
 
+## Findings
+
+With fixed rules, over 500 random markets (seed 1), making the shops compete:
+
+| Measure | Change | 95% range |
+|---|---:|---:|
+| Seller's earnings | +2.7% | +2.5% to +3.0% |
+| Shops' profit | -8.3% | -9.0% to -7.6% |
+| Waste | +0.2% | +0.0% to +0.3% |
+
+Waste was 26.0% either way, so competition moves money from the shops to the seller but does not save stock. Whether AI bidding does better than the rules is measured with `python -m experiments.compare --ai`.
+
 ## Requirements
 
 - Python 3.13 recommended for reproducing the development setup.
@@ -249,7 +264,7 @@ AI_ENABLED=false
 
 The provider defaults to AI disabled if `AI_ENABLED` is not set. The dashboard also has an Enable AI toggle and passes its selected value to the simulation.
 
-**Configuration note:** The `.env.example` included in the ZIP currently documents `OPENAI_API_KEY` and `OPENAI_MODEL`, while the active `ai_strategy/provider.py` uses `OLLAMA_MODEL` and `OLLAMA_BASE_URL`. Follow the Ollama configuration above for the active provider. Updating `.env.example` to match the Ollama provider would prevent confusion.
+`.env.example` lists these variables; copy it to `.env`.
 
 Do not commit `.env` or API keys/secrets. The supplied `.gitignore` already excludes `.env`.
 
@@ -275,12 +290,12 @@ python -m streamlit run dashboard.py
 
 In the dashboard:
 
-1. Configure the product, inventory, shelf life, reservation prices, retailer capacities, willingness-to-pay limits, and budgets in the sidebar.
-2. Enable or disable AI.
-3. Click **Run / reset simulation**.
-4. Review the revenue, units sold, successful deals, expired inventory, market status, successful-deal table, outcome chart, decision-source summary, negotiation history, and console output.
+1. Pick a situation in the sidebar, or open **Change the details** to set your own numbers.
+2. To use the model, turn on **Let AI do the talking** (Ollama must be running), then click **Run simulation**.
+3. Press **Start day 1** and follow the bidding day by day to the result.
+4. **For developers: raw simulation data** at the bottom shows every bid and the console output.
 
-The dashboard's AI toggle defaults to enabled in the current code. Make sure Ollama is running and the configured model is available when using this setting.
+AI is off unless you turn it on.
 
 ## Run tests
 
@@ -290,9 +305,7 @@ From the project root with the virtual environment activated:
 python -m pytest -v
 ```
 
-The repository includes tests covering agents, end-to-end simulation behavior, inventory, market behavior, negotiation, pricing, and validation. It also includes `test_gemini_provider.py`; that test relates to a Gemini provider path and may require review because the active provider in this project is Ollama. The `pytest.ini` file defines an `integration` marker for tests that make real external API calls.
-
-Run the tests and use the current terminal output as the authoritative pass/fail result. Do not assume every test passes without executing the suite in the environment where the project will be submitted.
+The tests cover the agents, bidding, dashboard, inventory, market, pricing and validation. A stand-in server takes the place of Ollama, and the one test that calls a real model is skipped unless `RUN_LIVE_OLLAMA_TESTS=1`.
 
 ## Results and metrics
 
@@ -306,8 +319,6 @@ The application reports metrics such as:
 - **Expired inventory** — inventory that expires during the simulation.
 - **Negotiation history** — round, turn, actor, action, price, quantity, reason, and inferred source label.
 
-The dashboard's AI/Rule/Fallback summary is derived from source tags in each event's reason text. It represents event labels, not necessarily the number of raw model requests or proof that every AI response determined the final action.
-
 Simulation results can vary with configuration and AI responses. Use the values displayed by the current run rather than treating any single run as a guaranteed outcome.
 
 ## Troubleshooting
@@ -316,16 +327,10 @@ Simulation results can vary with configuration and AI responses. Use the values 
 - **Model not found:** Run `ollama pull qwen2.5:3b` or pull the model named in `OLLAMA_MODEL`.
 - **AI responses fall back:** Inspect the terminal/dashboard console output. Invalid model JSON, a timeout, connection failure, or schema validation failure can cause fallback behavior.
 - **Import errors:** Ensure the virtual environment is activated and `requirements.txt` has been installed from the project root.
-- **Dashboard does not show a result:** Click **Run / reset simulation** after changing settings.
-- **Tests involving external providers:** Check the test marker and provider-specific test setup; the active AI provider is Ollama.
+- **Dashboard does not show a result:** Click **Run simulation** after changing settings.
 
-## Limitations and possible extensions
+## Limitations
 
-- AI output can vary, and one simulation run is not sufficient to establish that AI improves performance.
-- The current dashboard summarizes source labels from negotiation-event reasons rather than reporting a complete AI-request telemetry breakdown.
-- The test suite contains a Gemini-named provider test while the active provider is Ollama; align or explicitly separate provider-specific tests as the project evolves.
-- Useful extensions include repeatable multi-run experiments, AI-versus-rule-only comparisons, richer telemetry, and additional retailer strategies.
-
-## License
-
-No license file was included in the supplied project archive. Add a `LICENSE` file if you intend to publish or redistribute the project under a specific license.
+- A rule-based shop bids up to its limit without guessing how much its rival still needs.
+- Customer demand is the same every day.
+- AI answers vary between models, and a short run cannot show that AI improves results.
