@@ -12,7 +12,7 @@ The project supports optional local AI-assisted negotiation through Ollama. AI r
 - Deal validation and inventory updates through the market environment.
 - Revenue, units sold, successful deals, failed negotiations, rejected offers, and expired-inventory metrics.
 - Optional Ollama model support, configured by environment variables.
-- Command-line simulation and a Streamlit dashboard with Plotly visualizations.
+- Command-line simulation and an animated Streamlit dashboard that plays each negotiation as a 3D game where height is price: the stock hangs at the seller's lowest price and the shops' lifts rise as they bid.
 - Automated tests for agents, pricing, negotiation, inventory, market behavior, validation, and end-to-end behavior.
 
 ## Technology stack
@@ -22,10 +22,10 @@ The project supports optional local AI-assisted negotiation through Ollama. AI r
 - Ollama local HTTP API for optional AI decisions
 - `python-dotenv` for loading environment variables
 - Streamlit for the interactive dashboard
-- Plotly for charts
+- JavaScript with a bundled copy of three.js (MIT) for the 3D game
 - pytest for automated tests
 
-The dependencies listed in `requirements.txt` are `pydantic`, `pytest`, `streamlit`, `plotly`, `openai`, `python-dotenv`, and `google-genai`. The active `ai_strategy/provider.py` in this project uses Ollama through Python's standard-library HTTP request utilities; the OpenAI and Google packages may be legacy or unused by this active provider.
+The dependencies listed in `requirements.txt` are `pydantic`, `pytest`, `streamlit`, `openai`, `python-dotenv`, and `google-genai`. The active `ai_strategy/provider.py` in this project uses Ollama through Python's standard-library HTTP request utilities; the OpenAI and Google packages may be legacy or unused by this active provider.
 
 ## Project structure
 
@@ -58,6 +58,7 @@ Dynamic-Price-Wars-Perishable-Inventory-Liquidation/
 │   └── schemas.py
 ├── negotiation/
 │   ├── __init__.py
+│   ├── bidding.py
 │   ├── manager.py
 │   └── protocol.py
 ├── tests/
@@ -70,6 +71,20 @@ Dynamic-Price-Wars-Perishable-Inventory-Liquidation/
 │   ├── test_negotiation.py
 │   ├── test_pricing.py
 │   └── test_validation.py
+├── ui/
+│   ├── __init__.py
+│   ├── data.py
+│   ├── views.py
+│   ├── scene.js
+│   ├── story.js
+│   ├── vendor/
+│   └── story.css
+├── static/
+├── experiments/
+│   ├── __init__.py
+│   └── compare.py
+├── results/
+│   └── comparison.json
 ├── dashboard.py
 ├── main.py
 ├── requirements.txt
@@ -84,7 +99,9 @@ Dynamic-Price-Wars-Perishable-Inventory-Liquidation/
 ## How the components work
 
 - **`agents/`** — Agent behavior for the distributor and both retailer types. Each agent evaluates offers according to its role and constraints.
-- **`negotiation/manager.py`** — Coordinates retailer-distributor negotiation turns and records negotiation events and outcomes.
+- **`negotiation/bidding.py`** — Runs the daily bidding war between the shops and records every bid.
+- **`negotiation/manager.py`** — One-to-one negotiation between a single retailer and the distributor, and AI usage totals.
+- **`experiments/compare.py`** — Compares strategies over many random markets.
 - **`negotiation/protocol.py`** — Defines negotiation protocol constants and shared protocol behavior.
 - **`environment/market.py`** — Owns the shared market state, retailer states, deal execution, and round/day progression.
 - **`environment/validation.py`** — Validates proposed deals against market and retailer constraints.
@@ -95,7 +112,8 @@ Dynamic-Price-Wars-Perishable-Inventory-Liquidation/
 - **`ai_strategy/provider.py`** — Calls the local Ollama API, validates structured model responses, and uses the supplied fallback when necessary.
 - **`ai_strategy/prompts.py`** — Prompt construction for AI-assisted strategy decisions.
 - **`integration/simulation.py`** — Builds the default market and agents and runs the simulation.
-- **`dashboard.py`** — Streamlit UI for configuring and running a simulation and viewing metrics, market status, successful deals, outcomes, decision-source counts, negotiation history, and console output.
+- **`dashboard.py`** — Streamlit entry point: ready-made situations, detailed settings, and the market story.
+- **`ui/`** — Runs the simulation for the dashboard, compares what-if scenarios, and draws the 3D game (`scene.js`), the story text (`story.js`), result, price chart, and conversations.
 - **`tests/`** — Automated tests for the main simulation components.
 
 ## Default simulation setup
@@ -145,6 +163,29 @@ At a high level, the flow is:
 6. The negotiation manager and market validation determine whether a deal can be committed.
 7. A successful deal updates the shared state and metrics; otherwise the negotiation is recorded as unsuccessful.
 8. The simulation advances time and tracks remaining inventory and shelf life.
+
+### How the price war works
+
+Each day the distributor sells its stock in lots of up to 100 units. For every lot:
+
+1. Each shop decides how many units it wants and the most it will pay today. Fixed rules or the AI model make this plan.
+2. The shops outbid each other until one drops out.
+3. The distributor accepts the winning bid, or asks for its reservation price if the bid is too low.
+
+At the end of the day each shop sells to its own customers (50 a day for the premium shop and 70 for the budget shop by default) at 20% above its maximum purchase price. That frees storage and brings in money for the next day. Units still on a shop's shelves at expiry count as waste too.
+
+Simplifications: a rule-based shop bids up to its limit without guessing how much its rival still needs, and customer demand is the same every day.
+
+## Comparing strategies
+
+```bash
+python -m experiments.compare          # rules only, 500 markets, takes seconds
+python -m experiments.compare --ai     # adds AI, 30 markets, needs Ollama running
+```
+
+Every strategy plays the same randomly generated markets. The script prints average earnings, shop profit and waste with 95% bootstrap intervals, and saves them to `results/comparison.json`, which the dashboard displays. If fewer than 80% of the AI's answers were usable, it says the run is inconclusive.
+
+With rules only (500 markets, seed 1), competition raised the seller's earnings by 2.7% and cut the shops' profit by 8.3%. Waste stayed at 26.0%.
 
 ## Requirements
 

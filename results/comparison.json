@@ -1,0 +1,74 @@
+{
+  "made_on": "2026-12-27",
+  "markets": 5,
+  "seed": 1,
+  "model": "qwen2.5:3b",
+  "ai_share": 0.678,
+  "strategies": [
+    {
+      "name": "Rules, shops take turns",
+      "earned": 31942,
+      "shop_profit": 9088,
+      "waste_percent": 38.6
+    },
+    {
+      "name": "Rules, shops compete",
+      "earned": 32313,
+      "shop_profit": 8716,
+      "waste_percent": 38.6
+    },
+    {
+      "name": "AI, shops compete",
+      "earned": 34634,
+      "shop_profit": 5955,
+      "waste_percent": 39.1
+    }
+  ],
+  "changes": [
+    {
+      "from": "Rules, shops take turns",
+      "to": "Rules, shops compete",
+      "waste": {
+        "change": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "clear": false
+      },
+      "earned": {
+        "change": 1.2,
+        "low": 0.4,
+        "high": 2.2,
+        "clear": true
+      },
+      "shop_profit": {
+        "change": -4.1,
+        "low": -7.0,
+        "high": -1.5,
+        "clear": true
+      }
+    },
+    {
+      "from": "Rules, shops compete",
+      "to": "AI, shops compete",
+      "waste": {
+        "change": 1.4,
+        "low": 0.0,
+        "high": 10.6,
+        "clear": false
+      },
+      "earned": {
+        "change": 7.2,
+        "low": 3.1,
+        "high": 10.9,
+        "clear": true
+      },
+      "shop_profit": {
+        "change": -31.7,
+        "low": -42.9,
+        "high": -22.6,
+        "clear": true
+      }
+    }
+  ],
+  "finding": "Only 68% of the AI's answers could be used, so this run can't tell whether AI helps."
+}

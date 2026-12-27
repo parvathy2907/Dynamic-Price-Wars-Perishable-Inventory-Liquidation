@@ -175,3 +175,45 @@ RESPONSE FORMAT:
 
 Return only the structured Decision JSON.
 """
+
+
+def retailer_bid_plan_prompt(
+    market_state: MarketState,
+    retailer_state: RetailerState,
+    max_lot: int,
+) -> str:
+    """Prompt for a shop's plan before it bids against a rival shop."""
+
+    can_sell = int(
+        retailer_state.sales_velocity * market_state.remaining_shelf_life_days
+    )
+    return f"""
+You run the shop "{retailer_state.retailer_id}". You buy perishable stock from a
+distributor and sell it to customers. A rival shop is bidding for the same stock.
+
+FACTS:
+- Units the distributor still has: {market_state.available_quantity}
+- Days until the stock is worthless: {market_state.remaining_shelf_life_days}
+- Lowest price the distributor accepts today: {market_state.distributor_reservation_price}
+- This lowest price falls every day.
+- Your money: {round(retailer_state.budget, 2)}
+- Your free storage: {retailer_state.available_capacity} units
+- Units already on your shelves: {retailer_state.current_inventory}
+- Units your customers will buy before the stock expires: about {can_sell}
+- Price your customers pay: {retailer_state.customer_price}
+- The most you may ever pay per unit: {retailer_state.max_willingness_to_pay}
+
+GOAL: earn as much profit as you can. Units you cannot sell in time are a loss.
+
+Decide how many units you want now and the HIGHEST price you are willing to bid
+today. You will bid up to that price only if the rival forces you to.
+Waiting can get you a lower price tomorrow, but the rival may take the stock.
+
+To bid, use action "counter" with an offer:
+- buyer_id "{retailer_state.retailer_id}", seller_id "distributor"
+- quantity between 1 and {max_lot}
+- price_per_unit is your highest price
+- minimum_remaining_shelf_life_days {retailer_state.minimum_shelf_life_days}
+To wait today, use action "walk_away" with no offer.
+Give a reason of at most 12 words. Return only the Decision JSON.
+"""

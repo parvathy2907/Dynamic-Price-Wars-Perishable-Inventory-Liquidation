@@ -88,6 +88,19 @@ class RetailerState(BaseModel):
 
     budget: float
 
+    # Selling on to customers. When shelf_price is not given, customers pay
+    # 20% more than the most the shop is willing to pay for a unit.
+    shelf_price: Optional[float] = None
+    sold_to_customers: int = 0
+    customer_revenue: float = 0.0
+    spoiled: int = 0
+
+    @property
+    def customer_price(self) -> float:
+        if self.shelf_price is not None:
+            return self.shelf_price
+        return round(self.max_willingness_to_pay * 1.2, 2)
+
     @property
     def available_capacity(self) -> int:
         return max(

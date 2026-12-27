@@ -97,7 +97,7 @@ class LLMDecisionProvider:
                     "format": "json",
                     "options": {
                         "temperature": 0,
-                        "num_predict": 128,
+                        "num_predict": 256,
                     },
                 }
 

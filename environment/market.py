@@ -151,7 +151,7 @@ class MarketEnvironment:
 
         self.inventory.sell(offer.quantity)
         retailer.current_inventory += offer.quantity
-        retailer.budget -= total_cost
+        retailer.budget = round(retailer.budget - total_cost, 2)
 
         self.metrics.record_successful_deal(
             offer.quantity,
@@ -169,6 +169,34 @@ class MarketEnvironment:
     def record_failed_negotiation(self) -> None:
         """Record a negotiation that ended without a deal."""
         self.metrics.record_failed_negotiation()
+
+    def serve_customers(self) -> dict:
+        """Every shop sells a day's worth of stock and keeps the money."""
+        sales = {}
+        for retailer in self.retailers.values():
+            units = min(
+                retailer.current_inventory,
+                int(retailer.sales_velocity),
+            )
+            income = round(units * retailer.customer_price, 2)
+            retailer.current_inventory -= units
+            retailer.budget = round(retailer.budget + income, 2)
+            retailer.sold_to_customers += units
+            retailer.customer_revenue += income
+            sales[retailer.retailer_id] = {"units": units, "income": income}
+        return sales
+
+    def spoil_shop_stock(self) -> None:
+        """At expiry, whatever is still on the shelves is thrown away."""
+        for retailer in self.retailers.values():
+            retailer.spoiled += retailer.current_inventory
+            retailer.current_inventory = 0
+
+    def total_waste(self) -> int:
+        """Units thrown away by the distributor and by the shops."""
+        return self.inventory.expired_quantity + sum(
+            retailer.spoiled for retailer in self.retailers.values()
+        )
 
     def advance_day(self) -> None:
         """Move the simulation forward by one day."""
@@ -209,6 +237,7 @@ class MarketEnvironment:
             # Inventory summary keys
             "remaining_inventory": self.inventory.available_quantity,
             "expired_inventory": self.inventory.expired_quantity,
+            "total_waste": self.total_waste(),
 
             # Detailed inventory state
             "inventory": inventory_state,

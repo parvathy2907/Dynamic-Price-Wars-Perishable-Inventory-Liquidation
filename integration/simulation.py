@@ -266,6 +266,8 @@ from agents.budget_retailer import (
     BudgetRetailerAgent,
 )
 
+from negotiation.bidding import BiddingWar
+
 from negotiation.manager import (
     NegotiationManager,
 )
@@ -292,6 +294,10 @@ class PriceWarSimulation:
     budget_capacity: int = 250,
     budget_max_price: float = 90.0,
     budget_budget: float = 18000.0,
+    premium_customers: int = 50,
+    budget_customers: int = 70,
+    competition: bool = True,
+    max_ai_calls: int = 10,
 ):
 
         # =========================================
@@ -309,7 +315,7 @@ class PriceWarSimulation:
 
             current_inventory=0,
 
-            sales_velocity_per_day=50,
+            sales_velocity_per_day=premium_customers,
 
             max_willingness_to_pay=premium_max_price,
 
@@ -329,7 +335,7 @@ class PriceWarSimulation:
 
             current_inventory=0,
 
-            sales_velocity_per_day=70,
+            sales_velocity_per_day=budget_customers,
 
             max_willingness_to_pay=budget_max_price,
 
@@ -407,7 +413,23 @@ class PriceWarSimulation:
             )
         )
 
+        # The shops bid against each other, or take turns when
+        # competition is off (used for comparisons).
+        self.competition = competition
+        self.bidding = BiddingWar(
+            self.environment,
+            self.distributor,
+            self.negotiation_manager.retailers,
+        )
+        for agent in (
+            self.distributor,
+            self.premium_retailer,
+            self.budget_retailer,
+        ):
+            agent.ai_provider.max_ai_calls = max_ai_calls
+
         self.results = []
+        self.customer_sales = []
 
         self.ai_enabled = (
             self.premium_retailer.ai_enabled
@@ -450,77 +472,25 @@ class PriceWarSimulation:
         )
 
         # =========================================
-        # Premium retailer
+        # The shops buy
         # =========================================
 
-        if (
-            state.remaining_inventory > 0
-            and
-            self.premium_retailer
-            .state
-            .available_capacity > 0
-        ):
+        shops = ["premium_grocery", "budget_mart"]
+        groups = [shops] if self.competition else [[shop] for shop in shops]
 
-            result = (
-                self.negotiation_manager
-                .negotiate(
-                    "premium_grocery"
-                )
-            )
-
-            self.results.append(result)
-
-            self._print_result(
-                result
-            )
-
+        if state.remaining_inventory > 0:
+            for group in groups:
+                for result in self.bidding.run_day(group):
+                    self.results.append(result)
+                    self._print_result(result)
         else:
-
-            print(
-                "\nSkipping "
-                "premium_grocery: "
-                "no inventory or "
-                "storage capacity."
-            )
+            print("\nThe distributor has nothing left to sell.")
 
         # =========================================
-        # Budget retailer
+        # The shops sell to their customers
         # =========================================
 
-        state = (
-            self.environment
-            .get_market_state()
-        )
-
-        if (
-            state.remaining_inventory > 0
-            and
-            self.budget_retailer
-            .state
-            .available_capacity > 0
-        ):
-
-            result = (
-                self.negotiation_manager
-                .negotiate(
-                    "budget_mart"
-                )
-            )
-
-            self.results.append(result)
-
-            self._print_result(
-                result
-            )
-
-        else:
-
-            print(
-                "\nSkipping "
-                "budget_mart: "
-                "no inventory or "
-                "storage capacity."
-            )
+        self.customer_sales.append(self.environment.serve_customers())
 
         # =========================================
         # Advance time
@@ -533,6 +503,9 @@ class PriceWarSimulation:
         ):
 
             self.environment.advance_day()
+
+        if self.environment.remaining_shelf_life_days == 0:
+            self.environment.spoil_shop_stock()
 
     # =========================================================
     # Print result
@@ -608,13 +581,15 @@ class PriceWarSimulation:
             f"{'ENABLED' if self.ai_enabled else 'FALLBACK / RULE-BASED'}"
         )
 
+        def anything_left() -> bool:
+            return self.environment.inventory.remaining_inventory > 0 or any(
+                retailer.current_inventory > 0
+                for retailer in self.environment.retailers.values()
+            )
+
         while (
-            self.environment
-            .remaining_shelf_life_days > 0
-            and
-            self.environment
-            .inventory
-            .remaining_inventory > 0
+            self.environment.remaining_shelf_life_days > 0
+            and anything_left()
         ):
 
             self.run_round()
