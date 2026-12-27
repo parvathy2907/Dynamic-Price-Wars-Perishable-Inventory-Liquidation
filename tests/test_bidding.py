@@ -75,11 +75,13 @@ def stand_in_ollama(monkeypatch):
 
 
 def bid(price, quantity):
+    """Answers for both the shops' and the seller's questions."""
     def make(prompt):
-        shop = "premium_grocery" if 'shop "premium_grocery"' in prompt else "budget_mart"
-        return {"action": "counter", "reason": "test", "offer": {
-            "buyer_id": shop, "seller_id": "distributor", "quantity": quantity,
-            "price_per_unit": price, "minimum_remaining_shelf_life_days": 1}}
+        if "You sell perishable stock" in prompt:
+            floor = float(prompt.split("Your lowest price today: ")[1].split()[0])
+            return {"decision": "counter", "price": floor, "reason": "test"}
+        return {"decision": "bid", "quantity": quantity, "max_price": price,
+                "reason": "test"}
     return make
 
 
@@ -92,11 +94,11 @@ def test_ai_plan_sets_the_highest_bid(stand_in_ollama):
 
 
 def test_ai_may_wait_and_bad_plans_fall_back(stand_in_ollama):
-    stand_in_ollama["make"] = lambda p: {"action": "walk_away", "reason": "wait"}
+    stand_in_ollama["make"] = lambda p: {"decision": "wait", "quantity": 0, "max_price": 0, "reason": "wait"}
     assert not play(ai_enabled=True).results
     # A shop's bid above its limit is thrown away, and so is a broken seller reply.
     stand_in_ollama["make"] = lambda p: (
-        bid(9999, 30)(p) if "You run the shop" in p else {"action": "counter"}
+        bid(9999, 30)(p) if "You run a shop" in p else {"decision": "counter"}
     )
     sim = play(ai_enabled=True, max_ai_calls=100)
     assert sim.environment.metrics.total_revenue == play().environment.metrics.total_revenue

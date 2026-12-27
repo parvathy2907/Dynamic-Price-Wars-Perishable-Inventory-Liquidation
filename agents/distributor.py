@@ -402,7 +402,7 @@ from typing import Optional
 
 from agents.base_agent import BaseAgent
 from ai_strategy.provider import LLMDecisionProvider
-from ai_strategy.prompts import distributor_response_prompt
+from ai_strategy.prompts import SELLER_SCHEMA, distributor_response_prompt
 from models.schemas import ActionType, Decision, MarketState, Offer
 
 
@@ -461,9 +461,30 @@ class DistributorAgent(BaseAgent):
         )
         if self.ai_enabled:
             self.ai_metrics["ai_attempts"] += 1
+        def build(answer: dict) -> Decision:
+            if answer["decision"] == "reject":
+                return Decision(
+                    action=ActionType.REJECT, reason=answer.get("reason", "")
+                )
+            return Decision(
+                action=ActionType.COUNTER,
+                offer=Offer(
+                    buyer_id=offer.buyer_id,
+                    seller_id=self.agent_id,
+                    quantity=offer.quantity,
+                    price_per_unit=answer["price"],
+                    minimum_remaining_shelf_life_days=(
+                        offer.minimum_remaining_shelf_life_days
+                    ),
+                ),
+                reason=answer.get("reason", ""),
+            )
+
         decision = self.ai_provider.get_decision(
             prompt,
             fallback=lambda: rule_decision,
+            schema=SELLER_SCHEMA,
+            build=build,
         )
 
         if self.ai_provider.last_source == "ai":

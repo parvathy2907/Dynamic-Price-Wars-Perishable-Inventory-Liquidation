@@ -122,98 +122,74 @@ Return only the structured Decision JSON.
 """
 
 
+def _schema(decisions: list[str], **numbers: dict) -> dict:
+    """The JSON shape Ollama must answer in."""
+    fields = {
+        "decision": {"type": "string", "enum": decisions},
+        **numbers,
+        "reason": {"type": "string"},
+    }
+    return {"type": "object", "properties": fields, "required": list(fields)}
+
+
+SELLER_SCHEMA = _schema(["counter", "reject"], price={"type": "number"})
+
 
 def distributor_response_prompt(
     market_state: MarketState,
     incoming_offer: Offer,
 ) -> str:
-    """Prompt for distributor decision."""
+    """Prompt for the seller when a bid is below its lowest price."""
 
+    floor = market_state.distributor_reservation_price
     return f"""
-You are the distributor selling perishable inventory.
+You sell perishable stock. A shop has bid less than your lowest price.
 
-Your goal is to maximize revenue while selling inventory
-before it expires.
+FACTS:
+- The bid: {incoming_offer.quantity} units at {incoming_offer.price_per_unit} each
+- Your lowest price today: {floor}
+- Units you still have: {market_state.available_quantity}
+- Days until the stock is worthless: {market_state.remaining_shelf_life_days}
 
-CURRENT MARKET:
-{_json(market_state)}
-
-CURRENT RETAILER OFFER:
-{_json(incoming_offer)}
-
-DECISION OPTIONS:
-- accept
-- counter
-- reject
-
-MANDATORY BUSINESS RULES:
-1. Never accept a price below the current distributor reservation price.
-2. Never offer more units than the available inventory.
-3. Preserve the incoming buyer ID.
-4. The seller ID must remain "distributor".
-5. Keep price and quantity positive.
-6. Never invent market facts or retailer budget information.
-
-NEGOTIATION STRATEGY:
-1. Calculate the price gap between the incoming offer and the
-   distributor reservation price.
-2. If the incoming offer meets or exceeds the reservation price,
-   accept it unless another mandatory constraint is violated.
-3. If the offer is below the reservation price, counter at a price
-   that is at least the reservation price.
-4. When shelf life is short, prefer a reasonable counteroffer that
-   encourages a deal instead of holding out for a high price.
-5. Avoid repeating the same price in consecutive counteroffers.
-6. Keep the incoming quantity unless it exceeds available inventory.
-7. Do not claim a deal has succeeded unless the environment accepts it.
-
-RESPONSE FORMAT:
-- For "accept", include the incoming offer.
-- For "counter", include a valid offer object.
-- For "reject", an offer is not required.
-- Give a brief reason explaining the decision.
-
-Return only the structured Decision JSON.
+Choose "counter" and name a price of {floor} or more, or "reject".
+A high price earns more but the shop may refuse it. With few days left,
+ask close to your lowest price.
+Give a reason of at most 12 words. Answer in JSON.
 """
+
+
+BID_SCHEMA = _schema(
+    ["bid", "wait"],
+    quantity={"type": "integer"},
+    max_price={"type": "number"},
+)
 
 
 def retailer_bid_plan_prompt(
     market_state: MarketState,
     retailer_state: RetailerState,
-    max_lot: int,
+    most_units: int,
 ) -> str:
     """Prompt for a shop's plan before it bids against a rival shop."""
 
-    can_sell = int(
-        retailer_state.sales_velocity * market_state.remaining_shelf_life_days
-    )
+    ceiling = min(retailer_state.max_willingness_to_pay, retailer_state.budget)
     return f"""
-You run the shop "{retailer_state.retailer_id}". You buy perishable stock from a
-distributor and sell it to customers. A rival shop is bidding for the same stock.
+You run a shop that buys perishable stock and sells it to customers.
+A rival shop is bidding for the same stock.
 
 FACTS:
-- Units the distributor still has: {market_state.available_quantity}
+- Seller's lowest price today: {market_state.distributor_reservation_price} (it falls every day)
 - Days until the stock is worthless: {market_state.remaining_shelf_life_days}
-- Lowest price the distributor accepts today: {market_state.distributor_reservation_price}
-- This lowest price falls every day.
-- Your money: {round(retailer_state.budget, 2)}
-- Your free storage: {retailer_state.available_capacity} units
-- Units already on your shelves: {retailer_state.current_inventory}
-- Units your customers will buy before the stock expires: about {can_sell}
-- Price your customers pay: {retailer_state.customer_price}
-- The most you may ever pay per unit: {retailer_state.max_willingness_to_pay}
+- Your customers pay: {retailer_state.customer_price} per unit
+- Most units you can use now: {most_units}
+- Highest price you are allowed to pay: {round(ceiling, 2)}
 
-GOAL: earn as much profit as you can. Units you cannot sell in time are a loss.
+Earn as much profit as you can. Units you cannot sell in time are a loss.
 
-Decide how many units you want now and the HIGHEST price you are willing to bid
-today. You will bid up to that price only if the rival forces you to.
-Waiting can get you a lower price tomorrow, but the rival may take the stock.
-
-To bid, use action "counter" with an offer:
-- buyer_id "{retailer_state.retailer_id}", seller_id "distributor"
-- quantity between 1 and {max_lot}
-- price_per_unit is your highest price
-- minimum_remaining_shelf_life_days {retailer_state.minimum_shelf_life_days}
-To wait today, use action "walk_away" with no offer.
-Give a reason of at most 12 words. Return only the Decision JSON.
+Choose "bid" or "wait".
+- quantity: a whole number from 1 to {most_units}
+- max_price: the highest you will bid today, never above {round(ceiling, 2)}
+Waiting can get a lower price tomorrow, but the rival may take the stock.
+If you wait, still fill in quantity and max_price with 0.
+Give a reason of at most 12 words. Answer in JSON.
 """

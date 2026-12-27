@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from math import floor as round_down
 from typing import Optional
 
-from ai_strategy.prompts import retailer_bid_plan_prompt
+from ai_strategy.prompts import BID_SCHEMA, retailer_bid_plan_prompt
 from models.schemas import (
     ActionType,
     Decision,
@@ -115,9 +115,28 @@ class BiddingWar:
 
         provider = agent.ai_provider
         agent.ai_metrics["ai_attempts"] += 1
+        def build(answer: dict) -> Decision:
+            if answer["decision"] == "wait":
+                return Decision(
+                    action=ActionType.WALK_AWAY, reason=answer.get("reason", "")
+                )
+            return Decision(
+                action=ActionType.COUNTER,
+                offer=Offer(
+                    buyer_id=state.retailer_id,
+                    seller_id="distributor",
+                    quantity=answer["quantity"],
+                    price_per_unit=answer["max_price"],
+                    minimum_remaining_shelf_life_days=state.minimum_shelf_life_days,
+                ),
+                reason=answer.get("reason", ""),
+            )
+
         decision = provider.get_decision(
-            retailer_bid_plan_prompt(market, state, MAX_LOT),
+            retailer_bid_plan_prompt(market, state, quantity),
             fallback=lambda: Decision(action=ActionType.WALK_AWAY),
+            schema=BID_SCHEMA,
+            build=build,
         )
         if provider.last_source != "ai":
             agent.ai_metrics["fallbacks"] += 1

@@ -55,8 +55,15 @@ class LLMDecisionProvider:
         self,
         prompt: str,
         fallback: Optional[Callable[[], Decision]] = None,
+        schema: Optional[dict] = None,
+        build: Optional[Callable[[dict], Decision]] = None,
     ) -> Decision:
-        """Return a validated model decision or deterministic fallback."""
+        """Return a validated model decision or deterministic fallback.
+
+        With `schema`, Ollama is held to that JSON shape and `build` turns the
+        few fields the model chose into a Decision. The IDs and other fixed
+        facts are filled in by the program, so the model cannot get them wrong.
+        """
         fallback_fn = fallback or self.fallback
         print(
     f"[OLLAMA DEBUG] enabled={self.enabled}, "
@@ -76,9 +83,10 @@ class LLMDecisionProvider:
         self.ai_calls_made += 1
         for attempt in range(self.max_retries + 1):
             try:
-                payload = {
-                    "model": self.model,
-                    "prompt": (
+                if schema is not None:
+                    text = prompt
+                else:
+                    text = (
                         "You are a decision-making agent in a perishable "
                         "inventory negotiation simulation.\n"
                         "Return ONLY one JSON object matching this shape:\n"
@@ -92,9 +100,12 @@ class LLMDecisionProvider:
                         "Use only facts from the prompt. Follow all business "
                         "constraints described in the prompt.\n\n"
                         f"Decision context:\n{prompt}"
-                    ),
+                    )
+                payload = {
+                    "model": self.model,
+                    "prompt": text,
                     "stream": False,
-                    "format": "json",
+                    "format": schema or "json",
                     "options": {
                         "temperature": 0,
                         "num_predict": 256,
@@ -124,7 +135,10 @@ class LLMDecisionProvider:
                     flags=re.IGNORECASE,
                 ).strip()
 
-                decision = Decision.model_validate_json(content)
+                if build is not None:
+                    decision = build(json.loads(content))
+                else:
+                    decision = Decision.model_validate_json(content)
                 self._validate_decision(decision)
 
                 self.last_source = "ai"
@@ -132,7 +146,7 @@ class LLMDecisionProvider:
                 print("[OLLAMA DEBUG] Successfully received a valid AI decision.")
                 return decision
 
-            except (ValidationError, ValueError, json.JSONDecodeError) as exc:
+            except (ValidationError, ValueError, KeyError, TypeError) as exc:
                 self.last_error = (
                     f"Invalid Ollama response (attempt {attempt + 1}): {exc}"
                 )
