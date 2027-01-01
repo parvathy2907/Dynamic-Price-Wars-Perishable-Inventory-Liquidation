@@ -15,7 +15,7 @@ from ui.views import STORY, story_data
 
 st.set_page_config(page_title="Dynamic Price Wars", page_icon="🥛", layout="wide")
 st.html(
-    "<style>.block-container{max-width:1240px;padding-top:2.2rem;"
+    "<style>.block-container{max-width:1240px;padding-top:4.5rem;"
     "padding-bottom:4rem}</style>"
 )
 
